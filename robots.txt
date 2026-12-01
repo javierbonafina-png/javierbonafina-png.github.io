@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://javierbonafina-png.github.io/sitemap.xml
