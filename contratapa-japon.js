@@ -1,1 +1,1 @@
-window.bookImages=window.bookImages||{};window.bookImages["contratapa-japon"]="assets/imagenes/2022f61e04ed5544dbcc.jpg";
+window.bookImages=window.bookImages||{};window.bookImages["contratapa-japon"]="assets/imagenes/japon-contratapa-web.svg";
