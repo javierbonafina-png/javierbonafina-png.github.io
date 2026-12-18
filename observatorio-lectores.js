@@ -1,7 +1,7 @@
 // Referencias bibliográficas, sin depender de estadísticas ni consentimiento.
 (()=>{if(/^\/(libros|ensayos|literatura|educacion|investigaciones|resenas)\//.test(location.pathname)||/^\/historia-de-(corea|vietnam)\/(?:index\.html)?$/.test(location.pathname)){const s=document.createElement("script");s.src="/citas.js?v=20261218-2";s.defer=true;document.head.append(s)}})();
 // Herramientas locales de lectura; independientes de las estadísticas y del consentimiento.
-(()=>{if(/^\/(ensayos|literatura|educacion|investigaciones|resenas)\//.test(location.pathname)){const s=document.createElement("script");s.src="/lectura.js?v=20261218";s.defer=true;document.head.append(s)}})();
+(()=>{if(/^\/(ensayos|literatura|educacion|investigaciones|resenas)\//.test(location.pathname)){const s=document.createElement("script");s.src="/lectura.js?v=20261218-3";s.defer=true;document.head.append(s)}})();
 // Herramientas de difusión locales, sin depender del consentimiento.
 (()=>{const s=document.createElement("script");s.src="/difusion.js?v=20261218";s.defer=true;document.head.append(s)})();
 (()=>{"use strict";
