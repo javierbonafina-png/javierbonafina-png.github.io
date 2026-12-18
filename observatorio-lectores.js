@@ -1,3 +1,5 @@
+// Herramientas locales de lectura; independientes de las estadísticas y del consentimiento.
+(()=>{if(/^\/(ensayos|literatura|educacion|investigaciones|resenas)\//.test(location.pathname)){const s=document.createElement("script");s.src="/lectura.js?v=20261218";s.defer=true;document.head.append(s)}})();
 (()=>{"use strict";
 const ID="G-CESTZ52HPY", KEY="jb-analytics-consent";
 let enabled=false, started=false, interval, elapsed=0, reached=new Set(), last=performance.now();
