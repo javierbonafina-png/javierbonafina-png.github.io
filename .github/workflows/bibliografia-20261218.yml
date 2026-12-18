@@ -1,0 +1,154 @@
+name: Generar metadatos y exportaciones bibliográficas
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bibliografia-20261218.yml'
+permissions:
+  contents: write
+jobs:
+  bibliografia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar y generar el catálogo
+        shell: bash
+        run: |
+          cat > /tmp/jb-bibliografia.py <<'PY'
+          import json,re,html,sys,subprocess
+          from pathlib import Path
+          from urllib.parse import urlparse
+          ROOT=Path('.')
+          BASE='https://javierbonafina-png.github.io'
+          MANIFEST=ROOT/'referencias/datos.json'
+          records=json.loads(MANIFEST.read_text())
+          assert len(records)==148 and len({r['id'] for r in records})==148
+          target=ROOT/'referencias/exportar'
+          target.mkdir(parents=True,exist_ok=True)
+          def esc(s):return html.escape(str(s),quote=True)
+          def meta(n,v):return f'<meta name="{esc(n)}" content="{esc(v)}">'
+          def metadata(r):
+              typ={'Libro':'Book','Investigación':'Text','Cuento':'Text','Adelanto de novela':'Text','Material docente':'Text','Reseña':'Text','Ensayo':'Text'}.get(r['format'],'Text')
+              tags=[meta('DC.title',r['title']),*[meta('DC.creator',a) for a in r['author']],meta('DC.type',typ),meta('DC.subject',r['format']),meta('DC.language','es'),meta('DC.identifier',r['url'])]
+              if r['year']: tags.append(meta('DC.date',r['date']))
+              if r['publisher']:tags.append(meta('DC.publisher',r['publisher']))
+              if r['isbn']:tags.append(meta('DC.identifier','ISBN '+r['isbn']))
+              if r['scholar']:
+                  tags.extend([meta('citation_title',r['title']),*[meta('citation_author',a) for a in r['author']],meta('citation_publication_date',r['date'].replace('-','/')),meta('citation_language','es')])
+                  if r['isbn']:tags.append(meta('citation_isbn',r['isbn']))
+                  if r['publisher']:tags.append(meta('citation_publisher',r['publisher']))
+                  if r['pdf']:tags.append(meta('citation_pdf_url',r['pdf']))
+              return '<!-- jb:metadata:start -->\n'+'\n'.join(tags)+'\n<!-- jb:metadata:end -->\n'
+          def refs(r):
+              p='/referencias/exportar/'+r['id']
+              return f'<a href="{p}.ris" download>RIS</a> · <a href="{p}.bib" download>BibTeX</a>'
+          def path_for(r):
+              p=r['path'].lstrip('/')
+              return Path(p+'index.html' if p.endswith('/') else p)
+          def update_page(r):
+              p=path_for(r); s=p.read_text(encoding='utf-8')
+              assert re.search(r'</head\s*>',s,re.I) and re.search(r'</main\s*>',s,re.I),str(p)
+              s=re.sub(r'<!-- jb:metadata:start -->[\s\S]*?<!-- jb:metadata:end -->\s*','',s)
+              s=re.sub(r'<!-- jb:export:start -->[\s\S]*?<!-- jb:export:end -->\s*','',s)
+              # Preserve existing identifiers from the site; do not duplicate the new tags.
+              existing=set(re.findall(r'<meta\b[^>]*\bname=["\']((?:citation_|dc\.)[^"\']+)["\']',s,re.I))
+              assert not existing, (p,existing)
+              s=re.sub(r'</head\s*>',lambda m:metadata(r)+m[0],s,count=1,flags=re.I)
+              links='<p style="font-size:.95rem;line-height:1.6"><strong>Exportar referencia:</strong> '+refs(r)+' · <a href="/referencias/">Bibliografía completa</a> · <a href="https://orcid.org/0000-0002-8801-0881" rel="noopener">ORCID de Javier Bonafina</a></p>'
+              if r['id']=='investigaciones-la-memoria-de-los-vencidos':
+                  original=next(a for a in records if a['id']=='investigaciones-la-memoria-de-los-vencidos-original')
+                  links+='<p style="font-size:.95rem"><strong>Ponencia original (1999):</strong> '+refs(original)+'</p>'
+              panel='<!-- jb:export:start -->\n'+links+'\n<!-- jb:export:end -->\n'
+              s=re.sub(r'</main\s*>',lambda m:panel+m[0],s,count=1,flags=re.I)
+              # Verify both markers and export links before writing.
+              assert s.count('<!-- jb:metadata:start -->')==s.count('<!-- jb:export:start -->')==1
+              assert r['id']+'.ris' in s
+              return p,s
+          def ris(r):
+              ty='BOOK' if r['format']=='Libro' else 'JOUR' if r.get('journal') else 'RPRT' if r['format'] in ('Investigación','Nota de investigación') else 'ELEC'
+              pairs=[('TY',ty),('TI',r['title'])]+[('AU',a) for a in r['author']]
+              if r['year']:pairs.append(('PY',r['year']))
+              if r['date']:pairs.append(('DA',r['date'].replace('-','/')))
+              for key,tag in [('publisher','PB'),('journal','JO'),('volume','VL'),('issue','IS'),('isbn','SN'),('doi','DO')]:
+                  if r.get(key):pairs.append((tag,r[key]))
+              if r.get('pages'):
+                  spans=re.split('[–-]',r['pages'],maxsplit=1);pairs.append(('SP',spans[0]))
+                  if len(spans)>1:pairs.append(('EP',spans[1]))
+              pairs.append(('UR',r['url']))
+              if r['pdf']:pairs.append(('L1',r['pdf']))
+              pairs.extend([('LA','es'),('KW',r['format'])])
+              if r['descriptor']:pairs.append(('N1',r['descriptor']))
+              if not r['year']:pairs.append(('N1','Fecha de publicación no documentada.'))
+              if r['id']=='union-sovietica':pairs.append(('N1',r['note']))
+              return '\n'.join(f'{k}  - {v}' for k,v in pairs)+'\nER  - \n'
+          def tex(s):
+              # Literal special characters; UTF-8 preserves accents and original spelling.
+              return ''.join({'&':r'\&','%':r'\%','_':r'\_','#':r'\#','$':r'\$','{':r'\{','}':r'\}','\\':r'\textbackslash{}'}.get(c,c) for c in s)
+          def bib(r):
+              tp='book' if r['format']=='Libro' else 'article' if r.get('journal') else 'techreport' if r['format']=='Nota de investigación' else 'misc'
+              k='bonafina-'+r['id']
+              fields=[('author',' and '.join(r['author'])),('title','{'+tex(r['title'])+'}')]
+              for key,tag in [('year','year'),('publisher','publisher'),('journal','journal'),('volume','volume'),('issue','number'),('isbn','isbn'),('doi','doi')]:
+                  if r.get(key):fields.append((tag,r[key]))
+              if r.get('pages'):fields.append(('pages',r['pages'].replace('–','--')))
+              if r['date']:fields.append(('date',r['date']))
+              fields.extend([('url',r['url']),('language','spanish'),('keywords',r['format'])])
+              if r['descriptor']:fields.append(('note',r['descriptor']))
+              elif not r['year']:fields.append(('note','Fecha de publicación no documentada.'))
+              elif r['id']=='union-sovietica':fields.append(('note',r['note']))
+              # Title already escaped and wrapped for capitalization. URLs are literal fields.
+              return '@'+tp+'{'+k+',\n'+',\n'.join('  '+a+' = {'+(v if a in ('title','url','doi') else tex(v))+'}' for a,v in fields)+'\n}\n'
+          def write_index():
+              p=Path('referencias/index.html');s=p.read_text(encoding='utf-8')
+              s=re.sub(r'<!-- jb:bulk-export:start -->[\s\S]*?<!-- jb:bulk-export:end -->\s*','',s)
+              s=re.sub(r'<!-- jb:item-export:start -->[\s\S]*?<!-- jb:item-export:end -->','',s)
+              bulk='<div style="padding:1rem;background:#e6ece6;border-radius:8px"><strong>Exportar las 148 referencias</strong><p><a href="/referencias/obra-completa.ris" download>Descargar RIS (Zotero y Mendeley)</a> · <a href="/referencias/obra-completa.bib" download>Descargar BibTeX</a></p><p><a href="/referencias/academicas.html">Publicaciones de investigación y ediciones académicas</a> · <a href="/referencias/datos.json">Datos bibliográficos en JSON</a></p><p>Para importar una colección, elegí RIS o BibTeX desde tu gestor bibliográfico. Cada obra dispone además de su propia descarga.</p></div>'
+              assert '<div class="jb-ref-filters">' in s
+              s=s.replace('<div class="jb-ref-filters">','<!-- jb:bulk-export:start -->'+bulk+'<!-- jb:bulk-export:end -->\n<div class="jb-ref-filters">',1)
+              for r in records:
+                  pat=r'(<article\b[^>]*\bid="'+re.escape(r['id'])+r'"[^>]*>[\s\S]*?)(</article>)'
+                  s,n=re.subn(pat,lambda m:m[1]+'<!-- jb:item-export:start --><p class="jb-reference-note">Exportar: '+refs(r)+'</p><!-- jb:item-export:end -->'+m[2],s,count=1)
+                  assert n==1,r['id']
+              return p,s
+          def scholarly_index():
+              rs=[r for r in records if r['scholar'] or r.get('journal') or r['id'] in ('corea','vietnam','nueva-capital')]
+              rows=[]
+              for r in rs:
+                  url=BASE+r['path'] if r['path'] else r['url']
+                  rows.append('<li><a href="'+esc(url)+'">'+esc(r['title'])+'</a> · '+esc(', '.join(r['author']))+' ('+esc(r['year'] or 's. f.')+')<br>'+esc(r['format'])+' · '+refs(r)+'</li>')
+              return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Investigaciones y publicaciones académicas | Javier Bonafina</title><meta name="description" content="Acceso a los libros, investigaciones y publicaciones académicas de Javier Bonafina."><link rel="canonical" href="'+BASE+'/referencias/academicas.html"><style>body{background:#f4f1e9;color:#263d3e;font:18px/1.65 Georgia,serif;margin:0}header,main{max-width:900px;margin:auto;padding:1.5rem}h1{line-height:1.15}a{color:#315a54}li{margin:1rem 0}</style></head><body><header><a href="/">Javier Bonafina</a> · <a href="/referencias/">Todas las referencias</a> · <a href="/perfil-academico/">Perfil académico</a></header><main><h1>Investigaciones y publicaciones académicas</h1><p>Selección de obras de investigación con fecha identificada y publicaciones institucionales. La inclusión en este listado no implica revisión por pares ni indexación en Google Académico. Consultá la ficha de cada obra para conocer su modalidad de publicación.</p><ul>'+''.join(rows)+'</ul><p><a href="https://orcid.org/0000-0002-8801-0881">ORCID de Javier Bonafina</a></p></main></body></html>'
+          updates={}
+          for r in records:
+              if r['path']:
+                  p,s=update_page(r);updates[p]=s
+              updates[target/(r['id']+'.ris')]=ris(r)
+              updates[target/(r['id']+'.bib')]=bib(r)
+          ordered=sorted(records,key=lambda r:(r['author'][0],r['title'].casefold()))
+          updates[Path('referencias/obra-completa.ris')]='\n'.join(ris(r) for r in ordered)
+          updates[Path('referencias/obra-completa.bib')]='\n'.join(bib(r) for r in ordered)
+          p,s=write_index();updates[p]=s
+          updates[Path('referencias/academicas.html')]=scholarly_index()
+          p=Path('perfil-academico/index.html')
+          s=p.read_text()
+          if '/referencias/academicas.html' not in s:
+              s=s.replace('</main>','<p><a href="/referencias/academicas.html">Investigaciones y publicaciones académicas</a> · <a href="/referencias/obra-completa.ris" download>Exportar bibliografía (RIS)</a></p></main>',1)
+          updates[p]=s
+          p=Path('sitemap.xml');s=p.read_text()
+          if '/referencias/academicas.html' not in s:
+              s=s.replace('</urlset>','  <url><loc>'+BASE+'/referencias/academicas.html</loc></url>\n</urlset>',1)
+          updates[p]=s
+          assert updates[Path('referencias/obra-completa.ris')].count('ER  - ')==148
+          assert updates[Path('referencias/obra-completa.bib')].count('\n@')==147
+          assert len([r for r in records if r['path']])==142
+          for p,s in updates.items():
+              p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s,encoding='utf-8')
+          print('142 páginas individuales; 148 pares de exportación; 2 catálogos completos; índice académico.')
+          if '--stage' in sys.argv:subprocess.run(['git','add','--',*[str(p) for p in updates]],check=True)
+          PY
+          python3 /tmp/jb-bibliografia.py --stage
+          git diff --cached --stat
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "GitHub Actions"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Añadir metadatos estáticos y exportaciones RIS y BibTeX a la biblioteca"
+          git push origin HEAD:main
