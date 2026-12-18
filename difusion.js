@@ -1,0 +1,18 @@
+(()=>{"use strict";const main=document.querySelector("main");if(!main||document.querySelector('meta[http-equiv="refresh"]'))return;const path=location.pathname.replace(/index\.html$/,"");
+const eligible=path==="/"||/^\/(libros|ensayos|literatura|educacion|investigaciones|resenas|territorios)\//.test(path)||/^\/(historia-[^/]+|biblioteca-indice|recorridos|difusion|cartas-desde-la-bruma)\/$/.test(path);
+if(!eligible)return;
+if(![...document.querySelectorAll('link[rel="stylesheet"]')].some(x=>x.href.includes("/difusion.css"))){const css=document.createElement("link");css.rel="stylesheet";css.href="/difusion.css?v=20261218";document.head.append(css)}
+let url=location.origin+path;try{const c=new URL(document.querySelector('link[rel="canonical"]')?.href||url);if(c.origin===location.origin){c.search="";c.hash="";url=c.href}}catch{}
+const title=(main.querySelector("h1")?.textContent||document.querySelector("h1")?.textContent||document.title).trim();
+function emit(action){window.dispatchEvent(new CustomEvent("jb:public-action",{detail:{action}}))}
+function statusAfter(el){let status=el.parentElement.querySelector(".jb-share-feedback");if(!status){status=document.createElement("p");status.className="jb-share-feedback";status.setAttribute("role","status");status.setAttribute("aria-live","polite");el.parentElement.append(status)}return status}
+async function copy(value,status,action){try{if(!navigator.clipboard?.writeText)throw Error("Clipboard");await navigator.clipboard.writeText(value);status.textContent=action==="copy_citation"?"Referencia copiada.":"Enlace copiado.";emit(action)}catch{status.textContent="Seleccioná y copiá el texto:";const field=document.createElement("textarea");field.value=value;field.readOnly=true;field.rows=3;field.style.cssText="display:block;width:100%;max-width:100%;font:14px system-ui";status.append(field);field.focus();field.select()}}
+document.querySelectorAll("[data-copy-citation]").forEach(b=>b.addEventListener("click",()=>copy(b.dataset.copyCitation,statusAfter(b),"copy_citation")));
+const panel=document.createElement("aside");panel.className="jb-share-tools";panel.setAttribute("aria-label","Compartir esta publicación");
+const h=document.createElement("strong");h.textContent="Compartir esta página";const actions=document.createElement("div");actions.className="jb-share-actions";const status=document.createElement("p");status.className="jb-share-feedback";status.setAttribute("role","status");status.setAttribute("aria-live","polite");function button(t,fn){const b=document.createElement("button");b.type="button";b.textContent=t;b.addEventListener("click",fn);actions.append(b)}
+button("Copiar enlace",()=>copy(url,status,"copy_link"));if(typeof navigator.share==="function")button("Compartir…",async()=>{try{await navigator.share({title,text:title+" · Javier Bonafina",url});emit("native_share");status.textContent="Se abrió la opción de compartir."}catch(e){if(e.name!=="AbortError")status.textContent="No se pudo abrir el menú de compartir. Podés copiar el enlace."}});
+function link(text,href,kind,external=false){const a=document.createElement("a");a.textContent=text;a.href=href;if(external){a.target="_blank";a.rel="noopener noreferrer"}a.addEventListener("click",()=>emit(kind));actions.append(a)}
+link("WhatsApp","https://wa.me/?text="+encodeURIComponent(title+" · Javier Bonafina\n"+url),"share_whatsapp",true);
+link("Correo","mailto:?subject="+encodeURIComponent(title+" · Javier Bonafina")+"&body="+encodeURIComponent(title+"\n"+url),"share_email");
+panel.append(h,actions,status);const loc=main.querySelector("h1");if(/^\/(libros|territorios)\//.test(path)&&loc)loc.after(panel);else main.append(panel);
+})();
