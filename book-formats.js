@@ -17,3 +17,5 @@ const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u
 catch(e){status.textContent='No se pudo preparar el EPUB. Volvé a intentarlo.'}finally{delete el.dataset.busy;el.removeAttribute('aria-busy');el.textContent=orig}
 });
 })();
+/* Aportes voluntarios, independientes del consentimiento de estadísticas. */
+(()=>{if(!/^\/(?:libros|ensayos|literatura|cuentos|educacion|investigaciones|resenas|lecturas)\/[^/]+\/(?:index\.html|original\.html)?$/.test(location.pathname))return;if(document.querySelector('script[data-jb-aportes]'))return;const s=document.createElement("script");s.src="/aportes-voluntarios.js?v=20261228";s.dataset.jbAportes="1";s.defer=true;document.head.append(s)})();
